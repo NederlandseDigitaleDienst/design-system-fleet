@@ -154,7 +154,7 @@ jobs:
       group: nldd-upgrade-${{ matrix.target.repository }}
     steps:
       # It clones the project itself. pin.mjs reads the commit and its release from this line.
-      - uses: NederlandseDigitaleDienst/design-system/upgrade@2fd01acf77f56071f3f8f8319a37b228e79beb0d # unreleased
+      - uses: NederlandseDigitaleDienst/design-system/upgrade@45d5fa15093d43ad2a356fbcc1d3f749ab466d55 # unreleased
         with:
           repository: ${{ matrix.target.repository }}
           version: ${{ needs.list.outputs.version }}
@@ -223,7 +223,7 @@ jobs:
         run: |
           mkdir -p "$WORK"
           echo '{}' > "$WORK/decisions.json"
-          if [ "$HAS_KEY" != true ] || ! find "$FINDINGS" -name '*.json' ! -name source.json | grep -q .; then
+          if [ "$HAS_KEY" != true ] || [ -z "$(find "$FINDINGS" -name '*.json' ! -name source.json -print -quit)" ]; then
             exit 0
           fi
           since="$(date --utc --date '90 days ago' +%Y-%m-%dT%H:%M:%SZ)"
