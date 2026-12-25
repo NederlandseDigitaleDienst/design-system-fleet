@@ -9,6 +9,7 @@
   "scripts": {
     "action": "node scripts/fetch-action.mjs",
     "check": "node scripts/check.mjs",
+    "check:pin": "node scripts/pin.mjs",
     "test": "node --test scripts/*.test.mjs"
   }
 }

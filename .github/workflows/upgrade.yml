@@ -7,13 +7,15 @@ name: Upgrade the fleet
 # does not start this itself: that would take a key to this repository over there.
 #
 # The work per repository is the action in /upgrade of the design system, the same one a team uses. It
-# runs here with the key of the app, so it is pinned to a commit, and a new one comes as a pull request
-# of Dependabot. The version the repositories go to is the latest on npm, whatever that commit is.
+# runs here with the key of the app, so it is pinned to the commit of a release, and a new one comes as
+# a pull request of Dependabot. The version the repositories go to is the latest on npm, whatever that commit is.
 #
 # A variable of this repository, or a secret of its environment `fleet`:
 #
 #   NLDD_FLEET_AUTOMATIC        variable   `true` lets the daily run start a round. Without it only a
 #                                          person starts one, by hand
+#   NLDD_FLEET_FINDINGS         variable   `fleet` files what the agents find as issues. Default: link, and a
+#                                          person opens each issue from the pull request
 #   NLDD_FLEET_APP_CLIENT_ID    variable   the GitHub App that opens the pull requests,
 #   NLDD_FLEET_APP_ID           variable   its numeric id, for the job that links issues back,
 #   NLDD_FLEET_APP_KEY          secret     and its private key
@@ -67,6 +69,7 @@ jobs:
       actions: read
     outputs:
       targets: ${{ steps.list.outputs.targets }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,19 +79,43 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # Since the last scheduled run that did look. One that was skipped, as all are while the variable is
-      # not set, does not count; without any, since yesterday.
+      # The daily run goes out without anyone looking, so only with an action that is released.
+      - name: The action is a release
+        if: github.event_name == 'schedule'
+        run: npm run check:pin -- --released
+
+      # Since the last scheduled run that did look: one whose job `list` succeeded. How the rest of that run
+      # went says nothing about it, and a morning without npm is made up for the next day. Without any,
+      # since yesterday.
       - id: release
         if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          since="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/upgrade.yml/runs?event=schedule&status=completed&per_page=100" \
-            --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .created_at] | max // empty')"
+          since=''
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/upgrade.yml/runs?event=schedule&status=completed&per_page=100" \
+            --jq '.workflow_runs[] | select(.conclusion != "skipped") | "\(.id) \(.created_at)"')"
+          while read -r id created; do
+            [ -n "$id" ] || break
+            looked="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq 'any(.jobs[]; .name == "list" and .conclusion == "success")')"
+            if [ "$looked" = true ]; then since="$created"; break; fi
+          done <<< "$runs"
           reason="$(npm view @nldd/design-system time --json | node scripts/new-release.mjs "${since:-$(date --utc --date yesterday +%Y-%m-%dT%H:%M:%SZ)}" "$(date --utc +%u)")"
           echo "${reason:-No release that goes out today.}"
           [ -n "$reason" ] || echo "skip=true" >> "$GITHUB_OUTPUT"
+
+      # Asked once: a release halfway would give the repositories different versions.
+      - id: version
+        env:
+          WANTED: ${{ inputs.version || 'latest' }}
+        run: |
+          version="$(npm view "@nldd/design-system@$WANTED" version)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$WANTED is not one released version of @nldd/design-system."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - id: list
         env:
@@ -126,11 +153,11 @@ jobs:
     concurrency:
       group: nldd-upgrade-${{ matrix.target.repository }}
     steps:
-      # It clones the project itself. fetch-action.mjs reads the commit from this line.
-      - uses: NederlandseDigitaleDienst/design-system/upgrade@1e4b714cae52c9c987aae76feb0eb96d89a1ac5a
+      # It clones the project itself. pin.mjs reads the commit and its release from this line.
+      - uses: NederlandseDigitaleDienst/design-system/upgrade@78a8835322c5e6572e3a04b2e14fe7ee5c6d059f # unreleased
         with:
           repository: ${{ matrix.target.repository }}
-          version: ${{ inputs.version || 'latest' }}
+          version: ${{ needs.list.outputs.version }}
           app-client-id: ${{ vars.NLDD_FLEET_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.NLDD_FLEET_APP_KEY }}
           agent: ${{ inputs.agent == 'yes' || (inputs.agent != 'no' && matrix.target.agent) }}
@@ -141,14 +168,16 @@ jobs:
           build: ${{ matrix.target.build }}
           site: ${{ matrix.target.site }}
           from-source: ${{ inputs.from_source }}
-          findings: fleet
+          findings: ${{ vars.NLDD_FLEET_FINDINGS || 'link' }}
 
-  # What the agents found the design system cannot do, filed once for the whole fleet. One run of this
-  # job at a time, across every run of the fleet: it is the only place that posts, and it reads what
-  # is there just before it does, so two runs that find the same thing do not file it twice.
+  # What the agents found the design system cannot do, filed once for the whole fleet. Only with
+  # NLDD_FLEET_FINDINGS on `fleet`: until then each pull request has a link per finding, and a person
+  # opens the issue. One run of this job at a time, across every run of the fleet: it is the only place
+  # that posts, and it reads what is there just before it does, so two runs that find the same thing do
+  # not file it twice.
   issues:
     needs: [list, upgrade]
-    if: always() && needs.list.outputs.targets != '[]' && needs.list.outputs.targets != ''
+    if: always() && vars.NLDD_FLEET_FINDINGS == 'fleet' && needs.list.outputs.targets != '[]' && needs.list.outputs.targets != ''
     runs-on: ubuntu-latest
     environment: fleet
     concurrency:
@@ -174,7 +203,7 @@ jobs:
 
       - name: Token of the app for the design system
         id: app
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.NLDD_FLEET_APP_CLIENT_ID }}
           private-key: ${{ secrets.NLDD_FLEET_APP_KEY }}
@@ -194,7 +223,7 @@ jobs:
         run: |
           mkdir -p "$WORK"
           echo '{}' > "$WORK/decisions.json"
-          if [ "$HAS_KEY" != true ] || ! find "$FINDINGS" -name '*.json' ! -name source.json | grep -q .; then
+          if [ "$HAS_KEY" != true ] || [ -z "$(find "$FINDINGS" -name '*.json' ! -name source.json -print -quit)" ]; then
             exit 0
           fi
           since="$(date --utc --date '90 days ago' +%Y-%m-%dT%H:%M:%SZ)"
@@ -230,8 +259,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_ID: ${{ vars.NLDD_FLEET_APP_ID }}
           APP_KEY: ${{ secrets.NLDD_FLEET_APP_KEY }}
-          VERSION: ${{ inputs.version || 'latest' }}
+          VERSION: ${{ needs.list.outputs.version }}
         run: |
           set -o pipefail
-          version="$(npm view "@nldd/design-system@$VERSION" version)"
-          node scripts/file-issues.mjs "$RUNNER_TEMP/findings" "$version" "$RUNNER_TEMP/dedupe/decisions.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          node scripts/file-issues.mjs "$RUNNER_TEMP/findings" "$VERSION" "$RUNNER_TEMP/dedupe/decisions.json" | tee -a "$GITHUB_STEP_SUMMARY"

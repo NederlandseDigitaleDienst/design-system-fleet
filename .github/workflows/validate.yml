@@ -20,6 +20,19 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - name: The action is pinned to a release
+        run: npm run check:pin
+
+      # shellcheck comes with the runner, and actionlint runs it on the scripts inside a workflow.
+      - name: Lint the workflows
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          curl --silent --show-error --fail --location --output "$RUNNER_TEMP/actionlint.tar.gz" https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
       - name: The action, at the commit the fleet runs
         run: npm run action
 
