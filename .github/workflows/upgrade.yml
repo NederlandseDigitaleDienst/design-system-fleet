@@ -1,0 +1,237 @@
+name: Upgrade the fleet
+
+# Brings every repository on fleet.json to the latest release of @nldd/design-system, each with a pull
+# request of its own. It looks once a day: a release that may break something, a minor or a major, goes
+# out that day, and on Monday the patches of the week go too. A patch is batched because releases come
+# several a day, and each round adds a commit to every pull request that is open. The design system
+# does not start this itself: that would take a key to this repository over there.
+#
+# The work per repository is the action in /upgrade of the design system, the same one a team uses. It
+# runs here with the key of the app, so it is pinned to a commit, and a new one comes as a pull request
+# of Dependabot. The version the repositories go to is the latest on npm, whatever that commit is.
+#
+# A variable of this repository, or a secret of its environment `fleet`:
+#
+#   NLDD_FLEET_AUTOMATIC        variable   `true` lets the daily run start a round. Without it only a
+#                                          person starts one, by hand
+#   NLDD_FLEET_APP_CLIENT_ID    variable   the GitHub App that opens the pull requests,
+#   NLDD_FLEET_APP_ID           variable   its numeric id, for the job that links issues back,
+#   NLDD_FLEET_APP_KEY          secret     and its private key
+#   NLDD_FLEET_MODEL            variable   the model of the agent. Default: claude-opus-5-6
+#   CLAUDE_CODE_OAUTH_TOKEN     secret     for the agent, or
+#   ANTHROPIC_API_KEY           secret     an API key
+#
+# The secrets are in the environment `fleet`, which only main may use. With the key of the app a run can
+# push to every repository the app is installed on, so a workflow on another branch must not reach it.
+#
+# A repository where the app is not installed fails on its own and holds up no other. While this
+# repository is public, a private one is refused: the log and the artifacts of a run are as public as
+# the repository it runs in. Such a team runs the action itself.
+#
+# Run by hand, it takes one repository that need not be on the list, and with from_source the command of
+# the commit the action is pinned to: what is merged there and not yet released.
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: 'Only this repository, owner/name. Default: the whole list.'
+        type: string
+        default: ''
+      version:
+        description: 'The version to upgrade to. Default: the latest on npm.'
+        type: string
+        default: latest
+      agent:
+        description: 'Let an agent work the list of what is left.'
+        type: choice
+        options: ['as fleet.json says', 'yes', 'no']
+        default: 'as fleet.json says'
+      from_source:
+        description: 'Take the command from the commit the action is pinned to, not from npm.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The list to run, from fleet.json: every entry, or the one repository asked for by hand.
+  list:
+    if: github.event_name == 'workflow_dispatch' || vars.NLDD_FLEET_AUTOMATIC == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Since the last scheduled run that did look. One that was skipped, as all are while the variable is
+      # not set, does not count; without any, since yesterday.
+      - id: release
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          since="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/upgrade.yml/runs?event=schedule&status=completed&per_page=100" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .created_at] | max // empty')"
+          reason="$(npm view @nldd/design-system time --json | node scripts/new-release.mjs "${since:-$(date --utc --date yesterday +%Y-%m-%dT%H:%M:%SZ)}" "$(date --utc +%u)")"
+          echo "${reason:-No release that goes out today.}"
+          [ -n "$reason" ] || echo "skip=true" >> "$GITHUB_OUTPUT"
+
+      - id: list
+        env:
+          ONLY: ${{ inputs.repository }}
+          SKIP: ${{ steps.release.outputs.skip }}
+        run: |
+          node --input-type=module --eval "
+            import { readFileSync } from 'node:fs';
+            import { fleetErrors, fleetMatrix } from './scripts/fleet.mjs';
+            const fleet = JSON.parse(readFileSync('fleet.json', 'utf8'));
+            const errors = fleetErrors(fleet);
+            if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
+            const only = process.env.ONLY;
+            const wrong = only ? fleetErrors({ repositories: [{ repository: only }] }) : [];
+            if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
+            const all = fleetMatrix(fleet);
+            const named = all.find(({ repository }) => repository.toLowerCase() === only?.toLowerCase());
+            const targets = process.env.SKIP ? [] : only ? [named ?? fleetMatrix({ repositories: [{ repository: only }] })[0]] : all;
+            console.log('targets=' + JSON.stringify(targets));
+          " >> "$GITHUB_OUTPUT"
+
+  upgrade:
+    needs: list
+    if: needs.list.outputs.targets != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: fleet
+    strategy:
+      fail-fast: false
+      # A few at a time: a release that breaks something shows in the first pull requests.
+      max-parallel: 3
+      matrix:
+        target: ${{ fromJSON(needs.list.outputs.targets) }}
+    # One run per repository at a time: two would overwrite each other's branch.
+    concurrency:
+      group: nldd-upgrade-${{ matrix.target.repository }}
+    steps:
+      # It clones the project itself. fetch-action.mjs reads the commit from this line.
+      - uses: NederlandseDigitaleDienst/design-system/upgrade@1e4b714cae52c9c987aae76feb0eb96d89a1ac5a
+        with:
+          repository: ${{ matrix.target.repository }}
+          version: ${{ inputs.version || 'latest' }}
+          app-client-id: ${{ vars.NLDD_FLEET_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.NLDD_FLEET_APP_KEY }}
+          agent: ${{ inputs.agent == 'yes' || (inputs.agent != 'no' && matrix.target.agent) }}
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          model: ${{ vars.NLDD_FLEET_MODEL || 'claude-opus-5-6' }}
+          sandbox: ${{ matrix.target.sandbox }}
+          build: ${{ matrix.target.build }}
+          site: ${{ matrix.target.site }}
+          from-source: ${{ inputs.from_source }}
+          findings: fleet
+
+  # What the agents found the design system cannot do, filed once for the whole fleet. One run of this
+  # job at a time, across every run of the fleet: it is the only place that posts, and it reads what
+  # is there just before it does, so two runs that find the same thing do not file it twice.
+  issues:
+    needs: [list, upgrade]
+    if: always() && needs.list.outputs.targets != '[]' && needs.list.outputs.targets != ''
+    runs-on: ubuntu-latest
+    environment: fleet
+    concurrency:
+      group: nldd-fleet-issues
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nldd-findings-*
+          path: ${{ runner.temp }}/findings
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Before the steps that hold a key.
+      - name: What the action says a finding is
+        run: npm run action
+
+      - name: Token of the app for the design system
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.NLDD_FLEET_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NLDD_FLEET_APP_KEY }}
+          owner: NederlandseDigitaleDienst
+          repositories: design-system
+          permission-issues: write
+
+      # What a model reads is put on disk here, by the step that holds a token. The model itself
+      # gets none: a run that can post issues needs no one else to hold that key.
+      - name: The issues of the repository and the findings of this run
+        id: gather
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          HAS_KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+          FINDINGS: ${{ runner.temp }}/findings
+          WORK: ${{ runner.temp }}/dedupe
+        run: |
+          mkdir -p "$WORK"
+          echo '{}' > "$WORK/decisions.json"
+          if [ "$HAS_KEY" != true ] || ! find "$FINDINGS" -name '*.json' ! -name source.json | grep -q .; then
+            exit 0
+          fi
+          since="$(date --utc --date '90 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          gh api --paginate --slurp "repos/NederlandseDigitaleDienst/design-system/issues?state=all&since=$since&per_page=100" |
+            jq '[.[][] | select(.pull_request | not) | {number, title, state, body: ((.body // "") | .[0:1500]), author: .user.login, association: .author_association}]' > "$WORK/issues.json"
+          find "$FINDINGS" -name '*.json' ! -name source.json -exec cat {} + | jq --slurp 'unique_by(.fingerprint) | map({fingerprint, title, body})' > "$WORK/findings.json"
+          echo 'decide=true' >> "$GITHUB_OUTPUT"
+
+      # The version the action works with, before the step that holds the key for the model.
+      - name: Claude Code
+        if: steps.gather.outputs.decide == 'true'
+        run: |
+          npm ci --prefix design-system/upgrade/tools --ignore-scripts --no-audit --no-fund
+          node design-system/upgrade/tools/node_modules/@anthropic-ai/claude-code/install.cjs
+
+      # A model reads the findings next to the issues and says which say the same in other words.
+      # It has no tools: duplicates.mjs says why, and checks the answer. The script after it does the posting.
+      - name: Which findings an issue says already
+        if: steps.gather.outputs.decide == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          WORK: ${{ runner.temp }}/dedupe
+          MODEL: ${{ vars.NLDD_FLEET_MODEL || 'claude-opus-5-6' }}
+        run: |
+          cd "$WORK"
+          node "$GITHUB_WORKSPACE/scripts/duplicates.mjs" question issues.json findings.json > question.txt
+          "$GITHUB_WORKSPACE/design-system/upgrade/tools/node_modules/.bin/claude" --print --model "$MODEL" --restricted --strict-mcp-config --tools "" < question.txt > answer.txt || : > answer.txt
+          node "$GITHUB_WORKSPACE/scripts/duplicates.mjs" answer issues.json findings.json answer.txt > decisions.json
+
+      - name: File the findings and tell the pull requests
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_ID: ${{ vars.NLDD_FLEET_APP_ID }}
+          APP_KEY: ${{ secrets.NLDD_FLEET_APP_KEY }}
+          VERSION: ${{ inputs.version || 'latest' }}
+        run: |
+          set -o pipefail
+          version="$(npm view "@nldd/design-system@$VERSION" version)"
+          node scripts/file-issues.mjs "$RUNNER_TEMP/findings" "$version" "$RUNNER_TEMP/dedupe/decisions.json" | tee -a "$GITHUB_STEP_SUMMARY"

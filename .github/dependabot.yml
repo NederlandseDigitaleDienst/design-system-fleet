@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # Also the upgrade action. It runs with the key of the app, so a new version of it waits for a review here.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: ci

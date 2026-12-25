@@ -1,0 +1,14 @@
+{
+  "name": "design-system-fleet",
+  "private": true,
+  "type": "module",
+  "license": "EUPL-1.2",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "action": "node scripts/fetch-action.mjs",
+    "check": "node scripts/check.mjs",
+    "test": "node --test scripts/*.test.mjs"
+  }
+}

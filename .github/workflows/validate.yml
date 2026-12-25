@@ -1,0 +1,33 @@
+name: Validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: The action, at the commit the fleet runs
+        run: npm run action
+
+      - name: Test
+        run: npm test
+
+      # Fails on a wrong entry, and on a README that does not have the list of fleet.json.
+      - name: The list
+        run: |
+          npm run check
+          git diff --exit-code README.md
