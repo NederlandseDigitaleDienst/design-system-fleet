@@ -2,7 +2,7 @@
 
 Brengt repositories die [`@nldd/design-system`](https://github.com/NederlandseDigitaleDienst/design-system) gebruiken naar elke nieuwe versie, met een pull request per repository: de nieuwe versie, de fixes die zeker zijn en een lijst van wat er nog te doen is.
 
-Elke ochtend kijkt een workflow of er een release is. Een release die iets kan breken gaat dezelfde dag uit, de kleinere van de week gaan op maandag. Het werk per repository doet de [action van het designsysteem](https://design.digitaledienst.overheid.nl/handleidingen/upgraden/), dezelfde die een team in een eigen workflow kan zetten.
+De eerste rondes starten we met de hand. Daarna kijkt een workflow elke ochtend of er een release is: een release die iets kan breken gaat dezelfde dag uit, de kleinere van de week gaan op maandag. Het werk per repository doet de [action van het designsysteem](https://design.digitaledienst.overheid.nl/handleidingen/upgraden/), dezelfde die een team in een eigen workflow kan zetten.
 
 ## Welke repositories
 
