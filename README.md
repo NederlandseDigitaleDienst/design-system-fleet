@@ -29,13 +29,31 @@ Elke ochtend kijkt een workflow of er een release is. Een release die iets kan b
 | `build` en `site` | Hoe je site bouwt vanaf een schone checkout, en naar welke map, voor beelden van voor en na |
 | `sandbox` | Met `false` kunnen de opdrachten van de agent bij de sleutel van het model. Alleen voor een repository die de beheerders vertrouwen als hun eigen |
 
-Een fout in de regel faalt in je pull request. Afmelden is de regel weghalen, of de app van je repository halen.
+Een fout in de regel faalt in je pull request.
+
+### Afmelden
+
+Haal de regel weer weg, of haal de app van je repository. Haal daarna in je eigen repository de uitzondering voor `@nldd/design-system` weg uit de configuratie van Dependabot of Renovate. De eerste pull request zette die erin, en zolang ze er staat, hoogt niets het pakket nog op.
 
 De vloot is alleen voor openbare repositories, want de logs en de beelden van een ronde zijn openbaar. Een besloten repository gebruikt de action in een eigen workflow.
 
+## Wat de app mag
+
+| Recht | Waarvoor |
+|---|---|
+| Inhoud, schrijven | De branch `nldd/design-system-upgrade` pushen, en de beelden van voor en na op `refs/nldd/pictures` |
+| Pull requests, schrijven | De pull request openen, bijwerken of sluiten, op concept zetten, en de reacties eronder |
+| Workflows, schrijven | Een versie bijwerken die in een workflow staat, zoals de versie in een `npx`-regel |
+| Issues, schrijven | Bevindingen melden bij het designsysteem. Een GitHub App heeft overal dezelfde rechten, dus je geeft dit ook op jouw repository. De vloot gebruikt het daar niet |
+| Metadata, lezen | Dit vraagt elke app |
+
+De app heeft geen webhook en luistert naar niets in je repository. Hij doet alleen iets in een ronde van de vloot. Hij schrijft op die ene branch en op de ref met beelden, en je main raakt hij niet aan. Staat de agent aan, dan krijgt die het token van de app niet: hij werkt in een kloon zonder token, en de push gebeurt in een stap na hem.
+
 ## Wat de agents vinden
 
-Kan een upgrade niet goed doordat het designsysteem iets niet kan, dan schrijft de agent dat op. Eén job meldt na de ronde alles samen bij het designsysteem: één issue per probleem, met het label `uit-upgrade`, en `blocking` als het een upgrade tegenhoudt. Een issue noemt geen app. Vond een andere app hetzelfde, dan komt het als reactie bij het issue dat er al is.
+Kan een upgrade niet goed doordat het designsysteem iets niet kan, dan schrijft de agent dat op. In de pull request staat per bevinding een link die het issue ingevuld opent. Lees het na en open het.
+
+Met de variabele `NLDD_FLEET_FINDINGS` op `fleet` doet de vloot dat zelf. Die staat nog uit, want bij een paar repositories kan een mens elk issue lezen. Eén job meldt dan na de ronde alles samen: één issue per probleem, met het label `uit-upgrade`, en `blocking` als het een upgrade tegenhoudt. Een issue noemt geen app. Vond een andere app hetzelfde, dan komt het als reactie bij het issue dat er al is. Was dat al als opgelost gesloten, dan gaat het weer open.
 
 Wat een bevinding is en hoe een issue haar terugvindt, bepaalt de action. Daarom haalt `scripts/fetch-action.mjs` die op, op de commit waarmee `upgrade.yml` draait, en leest `scripts/file-issues.mjs` het daar.
 
@@ -45,23 +63,29 @@ Wat een bevinding is en hoe een issue haar terugvindt, bepaalt de action. Daarom
 
 - Een environment `fleet` die alleen `main` mag gebruiken, met de secrets `NLDD_FLEET_APP_KEY` en `CLAUDE_CODE_OAUTH_TOKEN` of `ANTHROPIC_API_KEY`. Met de sleutel van de app kan een run pushen naar elke repository waar de app op staat.
 - De variabelen `NLDD_FLEET_APP_CLIENT_ID` en `NLDD_FLEET_APP_ID`.
-- De app op `design-system`, met het recht om issues te schrijven.
+- De app op deze repository, want hij opent de pull request van een aanmelding, zodat de controle erop draait. En op `design-system`, voor het melden van issues.
 - Een label `fleet`. Zonder dat label doet het formulier niets.
-- Onder Settings, Actions, General: GitHub Actions mag pull requests openen. Het formulier maakt er een.
-- Bescherming op `main`, met een review. Wie daar iets op zet, kan bij de sleutels.
+- Bescherming op `main`, met een review en met `validate` als verplichte controle. Wie daar iets op zet, kan bij de sleutels.
 
 De dagelijkse run start pas een ronde als de variabele `NLDD_FLEET_AUTOMATIC` op `true` staat. Tot dan start een beheerder hem met de hand, onder Actions, **Upgrade the fleet**, zo nodig voor één repository.
 
+Zet die variabele aan voordat het eerste team zijn pull request merget. Daarna hoogt Dependabot het pakket daar niet meer op, en zonder dagelijkse run doet niemand het.
+
+GitHub zet een geplande workflow uit als er 60 dagen niets op de repository gebeurt. De pull requests van Dependabot voor een nieuwe action houden hem in de praktijk wakker als je ze merget. Kreeg niemand iets na een release, kijk dan onder Actions of de workflow nog aan staat.
+
 ### De action bijwerken
 
-`upgrade.yml` noemt de action met een commit, want een tag kan verschuiven en de action draait met de sleutel van de app. Dependabot opent een pull request voor een nieuwe release. Probeer die eerst op één repository voor je hem merget. De versie waar de repositories heen gaan is altijd de nieuwste op npm, ook als de action nog op een oudere staat.
+`upgrade.yml` noemt de action met een commit en de release erachter: `@<commit> # v<versie>`. Een tag kan verschuiven, en de action draait met de sleutel van de app. Neem de commit van de tag zelf (`git ls-remote https://github.com/NederlandseDigitaleDienst/design-system refs/tags/v<versie>`), dus de `chore(release)`-commit en niet die van de pull request. Alleen dan volgt Dependabot de releases. `npm run check:pin` controleert het.
+
+Zolang er `# unreleased` staat, draait de vloot alleen met de hand. Is de eerste release met de action er, zet dan zelf haar commit en versie neer. Daarna opent Dependabot een pull request voor een nieuwe release. Probeer die eerst op één repository voor je hem merget. De versie waar de repositories heen gaan is altijd de nieuwste op npm, ook als de action nog op een oudere staat.
 
 ### Ontwikkelen
 
 ```bash
-npm run action   # haalt de action op in design-system/
+npm run action     # haalt de action op in design-system/
 npm test
-npm run check    # controleert fleet.json en schrijft de lijst hierboven
+npm run check:pin  # controleert of de commit van de action bij haar release hoort
+npm run check      # controleert fleet.json en schrijft de lijst hierboven
 ```
 
 Er zijn geen afhankelijkheden, alleen Node 24.

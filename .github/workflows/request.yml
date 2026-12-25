@@ -12,9 +12,8 @@ name: Fleet request
 #
 # The body of the issue is the input of a stranger. It reaches the script in
 # an environment variable and is parsed there, never interpolated into a
-# command. The pull request is made with the token of this workflow, so the
-# checks of this repository do not start on it by themselves; the check
-# of the list runs here first, so a wrong entry never becomes a pull request.
+# command. The app opens the pull request, so the checks of this repository
+# start on it: with the token of a workflow GitHub starts none.
 
 on:
   issues:
@@ -29,8 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: fleet
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       issues: write
     concurrency:
       group: fleet-request-${{ github.event.issue.number }}
@@ -39,6 +37,8 @@ jobs:
       NUMBER: ${{ github.event.issue.number }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -62,7 +62,7 @@ jobs:
       - name: Is the app installed there
         id: app
         continue-on-error: true
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.NLDD_FLEET_APP_CLIENT_ID }}
           private-key: ${{ secrets.NLDD_FLEET_APP_KEY }}
@@ -99,8 +99,18 @@ jobs:
           gh issue comment "$NUMBER" --body-file comment.md
           exit 1
 
+      - name: Token of the app for this repository
+        id: own
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.NLDD_FLEET_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NLDD_FLEET_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Open the pull request
         env:
+          APP_TOKEN: ${{ steps.own.outputs.token }}
           REPOSITORY: ${{ steps.entry.outputs.repository }}
         run: |
           node scripts/check.mjs
@@ -109,6 +119,7 @@ jobs:
             gh issue close "$NUMBER"
             exit 0
           fi
+          as_app() { GH_TOKEN="$APP_TOKEN" "$@"; }
           # Each version of a request is a pull request of its own: an approval of one says nothing about the next.
           prefix="fleet/request-$NUMBER-"
           entry() { jq --compact-output --arg repository "$REPOSITORY" '.repositories[] | select(.repository == $repository)'; }
@@ -126,10 +137,10 @@ jobs:
           git switch --create "$branch"
           git add fleet.json README.md
           git commit --quiet --message "chore(fleet): $REPOSITORY op de lijst"
-          git push origin "$branch"
+          as_app git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin "$branch"
           if [ -n "$earlier" ]; then
-            gh pr close "${earlier%% *}" --delete-branch --comment "Het verzoek in #$NUMBER is gewijzigd. Er komt een nieuwe pull request."
+            as_app gh pr close "${earlier%% *}" --delete-branch --comment "Het verzoek in #$NUMBER is gewijzigd. Er komt een nieuwe pull request."
           fi
           printf 'Zet `%s` op `fleet.json`, zoals gevraagd in #%s. De app staat op de repository.\n\nCloses #%s\n' "$REPOSITORY" "$NUMBER" "$NUMBER" > body.md
-          url="$(gh pr create --base main --head "$branch" --title "chore(fleet): $REPOSITORY op de lijst" --body-file body.md)"
+          url="$(as_app gh pr create --base main --head "$branch" --title "chore(fleet): $REPOSITORY op de lijst" --body-file body.md)"
           gh issue comment "$NUMBER" --body "Pull request: $url. De beheerders kijken hem na."

@@ -21,7 +21,7 @@
 import { createSign } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { isTrusted, marker, markersIn, publicText } from '../design-system/upgrade/findings.mjs';
+import { isBack, isTrusted, marker, markersIn, publicText } from '../design-system/upgrade/findings.mjs';
 import { DESIGN, gh, graphql } from '../design-system/upgrade/github.mjs';
 
 export const MAX = 5;
@@ -36,6 +36,8 @@ export function gather(dir) {
 			const finding = JSON.parse(readFileSync(join(dir, run, file), 'utf8'));
 			const known = byFingerprint.get(finding.fingerprint) ?? { ...finding, blocking: false, sources: [] };
 			known.blocking ||= finding.blocking;
+			// The newest version it was found in: an issue closed before that did not solve it.
+			if (finding.seen && !(known.seen > finding.seen)) known.seen = finding.seen;
 			if (source) known.sources.push(source);
 			byFingerprint.set(finding.fingerprint, known);
 		}
@@ -71,8 +73,8 @@ const apps = (count) => (count === 1 ? 'één app' : `${count} apps`);
 export const issueBody = (finding, version) =>
 	`${publicText(finding.body)}\n\n---\n\nGevonden door de agent die apps naar ${version} brengt, bij ${apps(finding.sources.length || 1)}.${finding.blocking ? ' Het blokkeert die upgrade: de pull request wacht tot een release dit oplost.' : ''}\n\n${marker(finding.fingerprint)}\n`;
 
-export const commentBody = (finding, version) =>
-	`Ook gevonden bij de upgrade naar ${version}, bij ${apps(finding.sources.length || 1)}.${finding.blocking ? ' Het blokkeert die upgrade.' : ''}\n\n${marker(finding.fingerprint)}\n`;
+export const commentBody = (finding, version, opens = false) =>
+	`${opens ? 'Dit issue gaat weer open, want het probleem is er nog. Gevonden' : 'Ook gevonden'} bij de upgrade naar ${version}, bij ${apps(finding.sources.length || 1)}.${finding.blocking ? ' Het blokkeert die upgrade.' : ''}\n\n${marker(finding.fingerprint)}\n`;
 
 export const pullComment = (finding, number) =>
 	finding.blocking
@@ -108,13 +110,30 @@ function appToken(repository) {
 	}
 }
 
+/**
+ * The issue to add a finding to: the one that stands for it, or what that repeats. `opens` says it was closed
+ * as done and the finding is there all the same.
+ */
+export function targetOf(issue, seen) {
+	const target = issue.stateReason === 'DUPLICATE' && issue.duplicateOf ? issue.duplicateOf : issue;
+	return { number: target.number, opens: isBack(target, seen) };
+}
+
+const issueNow = (number) => {
+	const [owner, name] = DESIGN.split('/');
+	const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issue(number: ${Number(number)}) { number state closedAt stateReason(enableDuplicate: true) duplicateOf { number state closedAt stateReason } } } }`;
+	return graphql(query, { owner, name }).data.repository.issue;
+};
+
 /** Adds a finding to the issue that stands for it, or files one. @returns {number} the issue */
 function post(finding, known, labels, version, summary) {
 	if (known) {
-		gh(['issue', 'comment', String(known), '--repo', DESIGN, '--body-file', '-'], { input: commentBody(finding, version) });
-		gh(['issue', 'edit', String(known), '--repo', DESIGN, ...labels.flatMap((label) => ['--add-label', label])]);
-		summary.push(`- Aangevuld: ${DESIGN}#${known}, ${finding.title}`);
-		return known;
+		const { number, opens } = targetOf(issueNow(known), finding.seen);
+		gh(['issue', 'comment', String(number), '--repo', DESIGN, '--body-file', '-'], { input: commentBody(finding, version, opens) });
+		if (opens) gh(['issue', 'reopen', String(number), '--repo', DESIGN]);
+		gh(['issue', 'edit', String(number), '--repo', DESIGN, ...labels.flatMap((label) => ['--add-label', label])]);
+		summary.push(`- ${opens ? 'Heropend' : 'Aangevuld'}: ${DESIGN}#${number}, ${finding.title}`);
+		return number;
 	}
 	const url = gh(['issue', 'create', '--repo', DESIGN, '--title', publicText(finding.title), ...labels.flatMap((label) => ['--label', label]), '--body-file', '-'], { input: issueBody(finding, version) }).trim();
 	const issue = Number(url.split('/').pop());
