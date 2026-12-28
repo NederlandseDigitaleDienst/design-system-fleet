@@ -154,7 +154,7 @@ jobs:
       group: nldd-upgrade-${{ matrix.target.repository }}
     steps:
       # It clones the project itself. pin.mjs reads the commit and its release from this line.
-      - uses: NederlandseDigitaleDienst/design-system/upgrade@20b5fd14bec963d4cf635a34a567e85c9f7ce0fb # unreleased
+      - uses: NederlandseDigitaleDienst/design-system/upgrade@5681319020e3063a137ae67d6b484dcf21ff6a2c # unreleased
         with:
           repository: ${{ matrix.target.repository }}
           version: ${{ needs.list.outputs.version }}
