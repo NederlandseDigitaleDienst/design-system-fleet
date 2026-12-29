@@ -77,7 +77,7 @@ GitHub zet een geplande workflow uit als er 60 dagen niets op de repository gebe
 
 `upgrade.yml` noemt de action met een commit en de release erachter: `@<commit> # v<versie>`. Een tag kan verschuiven, en de action draait met de sleutel van de app. Neem de commit van de tag zelf (`git ls-remote https://github.com/NederlandseDigitaleDienst/design-system refs/tags/v<versie>`), dus de `chore(release)`-commit en niet die van de pull request. Alleen dan volgt Dependabot de releases. `npm run check:pin` controleert het.
 
-Zolang er `# unreleased` staat, draait de vloot alleen met de hand. Is de eerste release met de action er, zet dan zelf haar commit en versie neer. Daarna opent Dependabot een pull request voor een nieuwe release. Probeer die eerst op één repository voor je hem merget. De versie waar de repositories heen gaan is altijd de nieuwste op npm, ook als de action nog op een oudere staat.
+Dependabot opent een pull request voor een nieuwe release. Probeer die eerst op één repository voor je hem merget. De versie waar de repositories heen gaan is altijd de nieuwste op npm, ook als de action nog op een oudere staat.
 
 ### Ontwikkelen
 
