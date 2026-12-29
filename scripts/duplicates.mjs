@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 /** What the question may hold of the issues, newest first: well within what the model reads at once. */
 const MAX_LENGTH = 300_000;
 
-const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']);
+const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const APP = 'nldd-designsysteem[bot]';
 
 /** The issues that go in the question, from the list GitHub gives. */

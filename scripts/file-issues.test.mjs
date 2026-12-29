@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { commentBody, gather, issueBody, knownIssues, plan, pullComment } from './file-issues.mjs';
+import { commentBody, gather, issueBody, knownIssues, plan, pullComment, targetOf } from './file-issues.mjs';
 import { fingerprintOf, marker } from '../design-system/upgrade/findings.mjs';
 
 const finding = (title, blocking = false, sources = []) => ({ fingerprint: fingerprintOf(title), title, body: `Wat ${title} doet.`, blocking, sources });
@@ -14,11 +14,12 @@ describe('the job that files the findings of the fleet', () => {
 		const same = finding('nldd-table scrolt niet');
 		for (const [run, blocking, number] of [['a', false, 4], ['b', true, 9]]) {
 			mkdirSync(join(dir, run));
-			writeFileSync(join(dir, run, `${same.fingerprint}.json`), JSON.stringify({ ...same, blocking }));
+			writeFileSync(join(dir, run, `${same.fingerprint}.json`), JSON.stringify({ ...same, blocking, seen: blocking ? '2026-11-20T00:00:00.000Z' : '2026-11-10T00:00:00.000Z' }));
 			writeFileSync(join(dir, run, 'source.json'), JSON.stringify({ repository: `team/${run}`, number }));
 		}
 		const [gathered] = gather(dir);
 		assert.equal(gathered.blocking, true);
+		assert.equal(gathered.seen, '2026-11-20T00:00:00.000Z', 'the newest version it was found in');
 		assert.deepEqual(gathered.sources, [{ repository: 'team/a', number: 4 }, { repository: 'team/b', number: 9 }]);
 	});
 
@@ -34,6 +35,17 @@ describe('the job that files the findings of the fleet', () => {
 		const known = new Map([[findings[3].fingerprint, 7]]);
 		const steps = plan(findings, known, 2).map(({ finding: { title }, action, issue }) => [title, action, issue]);
 		assert.deepEqual(steps, [['blokkeert', 'file', undefined], ['bekend', 'comment', 7], ['vaak', 'file', undefined], ['wens', 'wait', undefined]]);
+	});
+
+	it('opens an issue again that was closed as done before the version the finding is in, and follows a duplicate', () => {
+		const seen = '2026-11-20T00:00:00.000Z';
+		const done = { number: 31, state: 'CLOSED', stateReason: 'COMPLETED', closedAt: '2026-11-19T00:00:00Z' };
+		assert.deepEqual(targetOf(done, seen), { number: 31, opens: true });
+		assert.deepEqual(targetOf({ ...done, closedAt: '2026-11-21T00:00:00Z' }, seen), { number: 31, opens: false }, 'solved since, and not in a release yet');
+		assert.deepEqual(targetOf({ ...done, stateReason: 'NOT_PLANNED' }, seen), { number: 31, opens: false }, 'what the design system decided stands');
+		assert.deepEqual(targetOf({ number: 31, state: 'OPEN' }, seen), { number: 31, opens: false });
+		assert.deepEqual(targetOf({ number: 40, state: 'CLOSED', stateReason: 'DUPLICATE', closedAt: done.closedAt, duplicateOf: done }, seen), { number: 31, opens: true });
+		assert.match(commentBody(finding('a', true), '0.29.0', true), /^Dit issue gaat weer open, want het probleem is er nog\. Gevonden bij de upgrade naar 0\.29\.0/);
 	});
 
 	it('leaves no hidden marker and calls no one by name in a comment on a pull request', () => {

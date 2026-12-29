@@ -8,7 +8,7 @@ const findings = [{ fingerprint: '0123456789ab', title: 'A', body: 'Over A.' }, 
 
 describe('what a model decides about findings with another title', () => {
 	it('reads only issues of people who work on the design system, and of the app', () => {
-		assert.deepEqual(issuesFor(issues).map(({ number }) => number), [1, 3, 4]);
+		assert.deepEqual(issuesFor(issues).map(({ number }) => number), [1, 3], 'a contributor can close their own issue, and that would lift what it blocks');
 		assert.doesNotMatch(question(issues, findings), /Issue 2/);
 		assert.match(question(issues, findings), /Over A\.[^]*Issue 1/);
 	});
