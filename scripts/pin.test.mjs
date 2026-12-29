@@ -8,8 +8,7 @@ const line = (ref) => `      - uses: NederlandseDigitaleDienst/design-system/upg
 describe('the action the fleet runs', () => {
 	it('is one whole commit with its release behind it, and no tag or branch, which can move', () => {
 		assert.deepEqual(pinIn(line(`${a} # v0.35.0`)), { commit: a, release: 'v0.35.0' });
-		assert.equal(pinIn(line(`${a} # unreleased`)).release, 'unreleased');
-		for (const wrong of [line('v0.35.0 # v0.35.0'), line('main # v0.35.0'), line('abc123 # v0.35.0'), line(a), line(`${a} # main`), line(`${a} # v0.35.0`) + line(`${b} # v0.35.0`), '']) assert.throws(() => pinIn(wrong));
+		for (const wrong of [line('v0.35.0 # v0.35.0'), line('main # v0.35.0'), line('abc123 # v0.35.0'), line(a), line(`${a} # main`), line(`${a} # unreleased`), line(`${a} # v0.35.0`) + line(`${b} # v0.35.0`), '']) assert.throws(() => pinIn(wrong));
 	});
 
 	it('is that in the workflow', () => {

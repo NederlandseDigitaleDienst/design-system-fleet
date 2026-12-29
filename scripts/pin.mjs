@@ -1,11 +1,10 @@
 /**
  * The commit of the design system upgrade.yml runs the action from, and the release it is.
  *
- *   node scripts/pin.mjs [--released]
+ *   node scripts/pin.mjs
  *
  * Dependabot raises a commit only where it is that of a tag, and shows the version in the comment behind
- * it. So this fails when the two do not agree. `# unreleased` is for the time before the first release
- * that has the action: it warns, and with --released it fails.
+ * it. So this fails when the two do not agree, and on a commit that is no release.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -18,7 +17,7 @@ export const DESIGN_SYSTEM = 'https://github.com/NederlandseDigitaleDienst/desig
 export function pinIn(workflow) {
 	const pins = [...workflow.matchAll(/^\s*- uses: NederlandseDigitaleDienst\/design-system\/upgrade@(\S+)(?: # (\S+))?$/gm)];
 	const [, commit, release] = pins[0] ?? [];
-	if (pins.length !== 1 || !/^[0-9a-f]{40}$/.test(commit) || !/^(v\d+\.\d+\.\d+|unreleased)$/.test(release)) {
+	if (pins.length !== 1 || !/^[0-9a-f]{40}$/.test(commit) || !/^v\d+\.\d+\.\d+$/.test(release)) {
 		throw new Error('upgrade.yml runs the action of the design system once, from a whole commit, with its release behind it: `@<commit> # v<version>`.');
 	}
 	return { commit, release };
@@ -34,13 +33,7 @@ export const readPin = () => pinIn(readFileSync(join(import.meta.dirname, '..', 
 
 if (import.meta.main) {
 	const { commit, release } = readPin();
-	if (release === 'unreleased') {
-		const isError = process.argv.includes('--released');
-		console.log(`::${isError ? 'error' : 'warning'}::The action is pinned to ${commit}, which is no release. Pin it to the commit of a tag, with the version behind it.`);
-		process.exitCode = isError ? 1 : 0;
-	} else {
-		const tagged = commitOf(execFileSync('git', ['ls-remote', DESIGN_SYSTEM, `refs/tags/${release}`, `refs/tags/${release}^{}`], { encoding: 'utf8' }), release);
-		if (tagged !== commit) throw new Error(`${release} of the design system is ${tagged ?? 'no tag'}, and upgrade.yml has ${commit}.`);
-		console.log(`The action of ${release}.`);
-	}
+	const tagged = commitOf(execFileSync('git', ['ls-remote', DESIGN_SYSTEM, `refs/tags/${release}`, `refs/tags/${release}^{}`], { encoding: 'utf8' }), release);
+	if (tagged !== commit) throw new Error(`${release} of the design system is ${tagged ?? 'no tag'}, and upgrade.yml has ${commit}.`);
+	console.log(`The action of ${release}.`);
 }

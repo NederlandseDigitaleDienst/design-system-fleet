@@ -31,7 +31,7 @@ name: Upgrade the fleet
 # the repository it runs in. Such a team runs the action itself.
 #
 # Run by hand, it takes one repository that need not be on the list, and with from_source the command of
-# the commit the action is pinned to: what is merged there and not yet released.
+# the release the action is pinned to, where npm has a newer one.
 
 on:
   schedule:
@@ -79,10 +79,9 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # The daily run goes out without anyone looking, so only with an action that is released.
+      # Also for a run by hand: the action gets the key of the app.
       - name: The action is a release
-        if: github.event_name == 'schedule'
-        run: npm run check:pin -- --released
+        run: npm run check:pin
 
       # Since the last scheduled run that did look: one whose job `list` succeeded. How the rest of that run
       # went says nothing about it, and a morning without npm is made up for the next day. Without any,
