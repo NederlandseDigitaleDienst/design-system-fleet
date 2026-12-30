@@ -2,7 +2,7 @@
 
 Brengt repositories die [`@nldd/design-system`](https://github.com/NederlandseDigitaleDienst/design-system) gebruiken naar elke nieuwe versie, met een pull request per repository: de nieuwe versie, de fixes die zeker zijn en een lijst van wat er nog te doen is.
 
-De eerste rondes starten we met de hand. Daarna kijkt een workflow elke ochtend of er een release is: een release die iets kan breken gaat dezelfde dag uit, de kleinere van de week gaan op maandag. Het werk per repository doet de [action van het designsysteem](https://design.digitaledienst.overheid.nl/handleidingen/upgraden/), dezelfde die een team in een eigen workflow kan zetten.
+Een workflow kijkt elke dag of er een release is: een release die iets kan breken gaat binnen een dag uit, de kleinere van de week gaan op maandag. Het werk per repository doet de [action van het designsysteem](https://design.digitaledienst.overheid.nl/handleidingen/upgraden/), dezelfde die een team in een eigen workflow kan zetten.
 
 ## Welke repositories
 
@@ -55,9 +55,11 @@ De app heeft geen webhook en luistert naar niets in je repository. Hij doet alle
 
 ## Wat de agents vinden
 
-Kan een upgrade niet goed doordat het designsysteem iets niet kan, dan schrijft de agent dat op. In de pull request staat per bevinding een link die het issue ingevuld opent. Lees het na en open het.
+Kan een upgrade niet goed doordat het designsysteem iets niet kan, dan schrijft de agent dat op en opent de vloot er zelf een issue voor, op naam van de app. Eén job meldt na de ronde alles samen: één issue per probleem, met het label `uit-upgrade`, en `blocking` als het een upgrade tegenhoudt. Een issue noemt geen app. Vond een andere app hetzelfde, dan komt het als reactie bij het issue dat er al is. Was dat al als opgelost gesloten, dan gaat het weer open. Per ronde komen er hooguit vijf nieuwe issues bij; de rest wacht op een volgende ronde.
 
-Met de variabele `NLDD_FLEET_FINDINGS` op `fleet` doet de vloot dat zelf. Die staat nog uit, want bij een paar repositories kan een mens elk issue lezen. Eén job meldt dan na de ronde alles samen: één issue per probleem, met het label `uit-upgrade`, en `blocking` als het een upgrade tegenhoudt. Een issue noemt geen app. Vond een andere app hetzelfde, dan komt het als reactie bij het issue dat er al is. Was dat al als opgelost gesloten, dan gaat het weer open.
+Noemt een bevinding de app, dan meldt de vloot haar niet. In de pull request staat dan een link die het issue ingevuld opent. Lees het na en open het.
+
+Dit staat aan met de variabele `NLDD_FLEET_FINDINGS` op `fleet`. Zonder die waarde krijgt elke bevinding zo'n link en opent een mens het issue.
 
 Wat een bevinding is en hoe een issue haar terugvindt, bepaalt de action. Daarom haalt `scripts/fetch-action.mjs` die op, op de commit waarmee `upgrade.yml` draait, en leest `scripts/file-issues.mjs` het daar.
 
@@ -71,9 +73,7 @@ Wat een bevinding is en hoe een issue haar terugvindt, bepaalt de action. Daarom
 - Een label `fleet`. Zonder dat label doet het formulier niets.
 - Bescherming op `main`, met een review en met `validate` als verplichte controle. Wie daar iets op zet, kan bij de sleutels.
 
-De dagelijkse run start pas een ronde als de variabele `NLDD_FLEET_AUTOMATIC` op `true` staat. Tot dan start een beheerder hem met de hand, onder Actions, **Upgrade the fleet**, zo nodig voor één repository.
-
-Zet die variabele aan voordat het eerste team zijn pull request merget. Daarna hoogt Dependabot het pakket daar niet meer op, en zonder dagelijkse run doet niemand het.
+De dagelijkse run staat aan, met de variabele `NLDD_FLEET_AUTOMATIC` op `true`. Laat dat zo: bij een team dat zijn eerste pull request heeft gemerged, hoogt Dependabot het pakket niet meer op, en zonder dagelijkse run doet niemand het. Een beheerder kan een ronde ook met de hand starten, onder Actions, **Upgrade the fleet**, zo nodig voor één repository.
 
 GitHub zet een geplande workflow uit als er 60 dagen niets op de repository gebeurt. De pull requests van Dependabot voor een nieuwe action houden hem in de praktijk wakker als je ze merget. Kreeg niemand iets na een release, kijk dan onder Actions of de workflow nog aan staat.
 
