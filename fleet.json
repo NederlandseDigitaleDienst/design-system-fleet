@@ -1,6 +1,6 @@
 {
 	"repositories": [
-		{ "repository": "DigiGilde/handboek", "agent": true, "build": "export ASTRO_TELEMETRY_DISABLED=1 && npm ci --omit=dev && npm run build", "site": "dist" },
+		{ "repository": "DigiGilde/handboek", "agent": true, "build": "npm ci --omit=dev && npm run build", "site": "dist" },
 		{ "repository": "DigiGilde/toon", "agent": true },
 		{ "repository": "MinBZK/par-dpia-form", "agent": true },
 		{ "repository": "NederlandseDigitaleDienst/bouwmeester", "agent": true },
