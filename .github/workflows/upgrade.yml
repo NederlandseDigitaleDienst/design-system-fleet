@@ -170,7 +170,7 @@ jobs:
           findings: ${{ vars.NLDD_FLEET_FINDINGS || 'link' }}
 
   # What the agents found the design system cannot do, filed once for the whole fleet. Only with
-  # NLDD_FLEET_FINDINGS on `fleet`: until then each pull request has a link per finding, and a person
+  # NLDD_FLEET_FINDINGS on `fleet`: without it each pull request has a link per finding, and a person
   # opens the issue. One run of this job at a time, across every run of the fleet: it is the only place
   # that posts, and it reads what is there just before it does, so two runs that find the same thing do
   # not file it twice.
