@@ -9,6 +9,7 @@ De eerste rondes starten we met de hand. Daarna kijkt een workflow elke ochtend 
 <!-- fleet:start -->
 | Repository | Agent | Beelden |
 | --- | --- | --- |
+| [DigiGilde/handboek](https://github.com/DigiGilde/handboek) | ja | ja |
 | [NederlandseDigitaleDienst/bouwmeester](https://github.com/NederlandseDigitaleDienst/bouwmeester) | ja | als de agent vindt hoe de site bouwt |
 | [NederlandseDigitaleDienst/NeRDS](https://github.com/NederlandseDigitaleDienst/NeRDS) | ja | ja |
 <!-- fleet:end -->
