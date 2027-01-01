@@ -11,6 +11,7 @@ Een workflow kijkt elke dag of er een release is: een release die iets kan breke
 | --- | --- | --- |
 | [DigiGilde/handboek](https://github.com/DigiGilde/handboek) | ja | ja |
 | [DigiGilde/toon](https://github.com/DigiGilde/toon) | ja | als de agent vindt hoe de site bouwt |
+| [DigiGilde/waggle](https://github.com/DigiGilde/waggle) | ja | als de agent vindt hoe de site bouwt |
 | [MinBZK/par-dpia-form](https://github.com/MinBZK/par-dpia-form) | ja | als de agent vindt hoe de site bouwt |
 | [NederlandseDigitaleDienst/bouwmeester](https://github.com/NederlandseDigitaleDienst/bouwmeester) | ja | als de agent vindt hoe de site bouwt |
 | [NederlandseDigitaleDienst/NeRDS](https://github.com/NederlandseDigitaleDienst/NeRDS) | ja | ja |
