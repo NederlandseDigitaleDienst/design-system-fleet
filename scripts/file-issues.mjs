@@ -94,20 +94,30 @@ function issuesOfLabel() {
 	return pages.flatMap(({ data }) => data.repository.issues.nodes).map(({ number, body, comments }) => ({ number, text: [body, ...comments.nodes.filter(isTrusted).map((comment) => comment.body)].join('\n') }));
 }
 
-/** A token of the app that can comment on the pull requests of one repository, and nothing else. Made here: the action that makes one takes a fixed owner. */
-function appToken(repository) {
-	const { APP_ID: id, APP_KEY: key } = process.env;
-	if (!id || !key) return undefined;
+/** What GitHub says to the app itself. With fetch: `gh` sends `Authorization: token`, and GitHub takes a JWT only as `Bearer`. */
+async function asApp(jwt, path, body) {
+	const response = await fetch(`https://api.github.com/${path}`, {
+		method: body ? 'POST' : 'GET',
+		headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${jwt}` },
+		...(body && { body: JSON.stringify(body) }),
+	});
+	if (!response.ok) throw new Error(`GitHub: ${response.status} op ${path}`);
+	return response.json();
+}
+
+/**
+ * A token of the app that can comment on the pull requests of one repository, and nothing else. Made here: the
+ * action that makes one takes a fixed owner.
+ * @returns {Promise<string>}
+ */
+export async function appToken(repository, { id, key }) {
 	const now = Math.floor(Date.now() / 1000);
 	const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 	const unsigned = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iat: now - 60, exp: now + 540, iss: id })}`;
 	const jwt = `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')}`;
-	try {
-		const installation = JSON.parse(gh(['api', `repos/${repository}/installation`], { token: jwt }));
-		return JSON.parse(gh(['api', '--method', 'POST', `app/installations/${installation.id}/access_tokens`, '-f', `repositories[]=${repository.split('/')[1]}`, '-f', 'permissions[pull_requests]=write'], { token: jwt })).token;
-	} catch {
-		return undefined;
-	}
+	const installation = await asApp(jwt, `repos/${repository}/installation`);
+	const { token } = await asApp(jwt, `app/installations/${installation.id}/access_tokens`, { repositories: [repository.split('/')[1]], permissions: { pull_requests: 'write' } });
+	return token;
 }
 
 /**
@@ -157,6 +167,7 @@ if (import.meta.main) {
 		}
 	}
 	const steps = plan(findings, knownIssues(issuesOfLabel(), decisions));
+	const { APP_ID, APP_KEY } = process.env;
 	const tokens = new Map();
 	const summary = [];
 	for (const step of steps) {
@@ -178,10 +189,14 @@ if (import.meta.main) {
 		// Every pull request that waits for it says so, and GitHub links the issue back to it.
 		for (const { repository, number } of finding.sources) {
 			if (!number) continue;
-			if (!tokens.has(repository)) tokens.set(repository, appToken(repository));
-			if (!tokens.get(repository)) continue;
+			if (!APP_ID || !APP_KEY) continue;
 			try {
-				gh(['pr', 'comment', String(number), '--repo', repository, '--body-file', '-'], { input: pullComment(finding, issue), token: tokens.get(repository) });
+				if (!tokens.has(repository)) tokens.set(repository, await appToken(repository, { id: APP_ID, key: APP_KEY }));
+				const token = tokens.get(repository);
+				const text = pullComment(finding, issue);
+				// A finding comes back each round while its pull request is open: say it once.
+				if (gh(['api', '--paginate', `repos/${repository}/issues/${number}/comments`, '--jq', '.[].body'], { token }).includes(text)) continue;
+				gh(['pr', 'comment', String(number), '--repo', repository, '--body-file', '-'], { input: text, token });
 			} catch (error) {
 				summary.push(`  - Niet op ${repository}#${number} gezet: ${error.message}`);
 			}

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { commentBody, gather, issueBody, knownIssues, plan, pullComment, targetOf } from './file-issues.mjs';
+import { appToken, commentBody, gather, issueBody, knownIssues, plan, pullComment, targetOf } from './file-issues.mjs';
 import { fingerprintOf, marker } from '../design-system/upgrade/findings.mjs';
 
 const finding = (title, blocking = false, sources = []) => ({ fingerprint: fingerprintOf(title), title, body: `Wat ${title} doet.`, blocking, sources });
@@ -58,5 +59,21 @@ describe('the job that files the findings of the fleet', () => {
 		assert.doesNotMatch(issueBody(blocking, '0.29.0'), /team\//);
 		assert.match(commentBody(blocking, '0.29.0'), /^Ook gevonden bij de upgrade naar 0\.29\.0, bij 2 apps\. Het blokkeert die upgrade\./);
 		assert.equal(pullComment(blocking, 31), 'Deze pull request wacht op NederlandseDigitaleDienst/design-system#31: nldd-table scrolt niet. Hij blijft op concept tot een release dat oplost; de eerste run daarna zet hem op klaar.');
+	});
+
+	it('gives its JWT to GitHub as Bearer, the only way it is taken, and says when GitHub refuses', async (t) => {
+		const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+		const calls = [];
+		t.mock.method(globalThis, 'fetch', async (url, { method, headers, body }) => {
+			calls.push([method, new URL(url).pathname, headers.Authorization.split(' ')[0], body && JSON.parse(body)]);
+			return Response.json(method === 'GET' ? { id: 5 } : { token: 'geheim' });
+		});
+		assert.equal(await appToken('team/a', { id: '12', key: privateKey }), 'geheim');
+		assert.deepEqual(calls, [
+			['GET', '/repos/team/a/installation', 'Bearer', undefined],
+			['POST', '/app/installations/5/access_tokens', 'Bearer', { repositories: ['a'], permissions: { pull_requests: 'write' } }],
+		]);
+		t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 401 }));
+		await assert.rejects(appToken('team/a', { id: '12', key: privateKey }), /401/);
 	});
 });
